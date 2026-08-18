@@ -1,5 +1,7 @@
 # Fleet-Heterogeneous Extreme Value Estimation for AV Safety Validation
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.21987203.svg)](https://doi.org/10.5281/zenodo.21987203)
+
 **This is a theoretical/methodological proposal, demonstrated only on synthetic simulated data — not tested on any real AV fleet data.** See "What this is not" below before drawing conclusions from it.
 
 A short methods paper proposing a correction for a specific, previously unmodeled bias source in extreme-value-theory (EVT) based autonomous vehicle safety validation: pooling near-miss data across sensor-hardware generations with different detection floors distorts standard EVT tail estimates.
