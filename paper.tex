@@ -1,0 +1,169 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{natbib}
+\usepackage{authblk}
+\usepackage{xcolor}
+
+\hypersetup{colorlinks=true, linkcolor=blue, citecolor=blue, urlcolor=blue}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{assumption}{Assumption}
+\newtheorem{remark}{Remark}
+
+\title{Fleet-Heterogeneous Extreme Value Estimation for Autonomous Vehicle Safety Validation}
+
+\author[1]{Pouria Emami Tabrizi}
+\affil[1]{Independent Researcher}
+
+\date{August 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Extreme value theory (EVT) has become a standard statistical tool for autonomous vehicle (AV) safety validation, extrapolating from observed near-miss events to estimate the probability of rare, safety-critical outcomes without requiring the astronomical mileage that direct crash-frequency estimation would need. Existing EVT-for-AV-safety methods, however, uniformly assume that the near-miss measurements feeding the model are drawn from a single, statistically homogeneous measurement process. In practice, a real AV fleet accumulates data from multiple sensor-suite generations simultaneously---differing in LiDAR channel count, camera configuration, and detection sensitivity---so events are not observed on an equal footing across the fleet. We show, through a threshold-stability argument and a Monte Carlo simulation, that naively pooling near-miss extremes across sensor generations with heterogeneous detection floors biases the estimated tail shape parameter and can substantially distort estimated probabilities of severe events. We propose a generation-aware estimator that incorporates each sensor generation's known detection threshold into the likelihood, and show in simulation that it substantially reduces this bias. We situate this within, and adapt machinery from, a separate and largely disconnected statistics literature on errors-in-variables and heterogeneous extremes, which has not previously been applied to AV safety validation. We are explicit about the limits of this contribution: it is a methodological proposal validated on synthetic data, not an empirical finding from real fleet telemetry, and its value depends on real fleets being willing to expose sensor-generation metadata alongside near-miss logs.
+\end{abstract}
+
+\section{Introduction}
+
+Autonomous vehicle (AV) developers face a basic statistical problem: safety-critical events (crashes, near-misses that would have been crashes) are rare, and directly estimating their frequency to a level of confidence comparable to human-driver baselines would require test volumes on the order of hundreds of millions to billions of miles \citep{kalra2016driving}. This has motivated a large body of work using extreme value theory (EVT) to extrapolate from more frequently observed \emph{near-miss} events---measured via surrogate safety indicators such as time-to-collision (TTC), post-encroachment time (PET), or deceleration rate to avoid a crash (DRAC)---to estimate the tail probability of an actual collision \citep{asljung2022statistical}. The appeal of EVT is that its asymptotic justification (the Generalized Extreme Value and Generalized Pareto families as limiting distributions of block maxima and threshold exceedances, respectively) does not require observing the rare event itself; it requires only enough moderately extreme events to characterize the shape of the tail.
+
+A parallel and more recent line of work has emphasized why this remains hard even with large test fleets. \citet{liu2024curse} formalize the ``curse of rarity'' (CoR): the compounding effect of high-dimensional driving environments and the intrinsic rareness of safety-critical configurations within them, distinct from (and, they argue, more fundamental than) the informal ``long-tail'' framing common in industry discussion. Recent work has pushed on multiple fronts to make testing more sample-efficient in the presence of this rarity: dense reinforcement learning environments that accelerate the accumulation of safety-relevant experience \citep{feng2023dense}, naturalistic-and-adversarial test environments \citep{feng2021intelligent}, and optimized test-case sampling \citep{qian2026testcase}.
+
+Underneath all of these approaches sits the same statistical assumption: that the stream of near-miss observations, however it is generated or sampled, is drawn from a single homogeneous measurement process. This assumption is convenient and, in most published applications, approximately reasonable, because study designs to date have typically drawn on data from a single vehicle platform, a single sensor generation, or a research fleet deliberately kept hardware-homogeneous for exactly this reason \citep{das2023bayesian, chen2024realtime}. It does not hold for a commercially operating AV fleet. Real fleets accumulate vehicles in waves as hardware iterates: newer vehicles carry higher-resolution LiDAR, more cameras, and lower-noise perception stacks than vehicles deployed two or three years earlier, and a company the size of a large AV operator will have several such generations on the road concurrently for years at a time. This means the raw stream of near-miss severity measurements that any pooled EVT safety model consumes is, in fact, a mixture: some fraction of the fleet detects and logs near-miss events down to a finer severity floor than the rest.
+
+A substantial and separate branch of the transportation-safety EVT literature has developed methods to address \emph{unobserved heterogeneity} in this setting---but, as we detail in Section~\ref{sec:related}, that literature is concerned with heterogeneity in the driving environment (intersection geometry, traffic mix, weather), captured via random-parameter or hierarchical Bayesian structures over covariates describing the scene \citep{fu2022random, zheng2020hierarchical}. It is not concerned with heterogeneity in the measurement instrument itself. To our knowledge, no published work models the interaction between an AV fleet's own sensor-generation composition and the statistical validity of pooled EVT tail estimates.
+
+This paper makes three contributions. First, we formalize the problem: we show, via the threshold-stability property of the Generalized Pareto Distribution (GPD), exactly how pooling near-miss exceedances across sensor generations with different effective detection floors distorts the pooled sample away from a single GPD, biasing standard maximum-likelihood tail estimates. Second, we propose a generation-aware estimator that uses each generation's (assumed known, or independently calibrated) detection floor to correct for this, and connect it to the errors-in-variables correction machinery recently developed for GEV regression in climate science \citep{lau2023extreme}, which faces a structurally similar problem despite having no direct connection to the AV safety literature. Third, we quantify the bias and the correction's effectiveness in a Monte Carlo simulation using a simplified but representative three-generation fleet composition, and discuss what would be required to validate the method on real fleet data.
+
+We are explicit throughout about scope. This is a statistical methods paper, not an empirical safety study; the simulation in Section~\ref{sec:simulation} is illustrative of a mechanism, not a measurement of any real fleet's risk. We think the mechanism is real and underappreciated, and that the correction is a natural, low-cost addition for any AV safety team already tracking sensor-generation metadata --- but we have not tested it against real, held-out fleet telemetry, and we say so plainly in Section~\ref{sec:discussion}.
+
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{EVT for AV and traffic safety validation.} The use of EVT to extrapolate crash risk from traffic-conflict data predates AVs \citep{songchitruksa2006extreme} but has been substantially developed for AV-specific application in the last several years. \citet{asljung2022statistical} develop threat-metric-based EVT methods explicitly for AV safety evidence generation, comparing collision-threat measures and proposing automated threshold-selection procedures. \citet{karunakaran2020efficient} argue for statistical validation as a necessary complement to deterministic test-case coverage given the non-deterministic, learning-based nature of modern AV stacks. Real-time and near-real-time variants have used AV sensor/probe data directly: \citet{das2023bayesian} apply block-maxima and peak-over-threshold GEV/GPD models to Argoverse (Ford/Argo AI) AV trajectory data for corridor-wide pedestrian risk, and \citet{chen2024realtime} apply a hierarchical Bayesian EVT model to Waymo AV sensor data for real-time corridor risk estimation. None of these treat the sensor platform generating the data as a heterogeneous measurement source; each either uses a single fleet generation or does not distinguish between generations in the analysis.
+
+\paragraph{Unobserved heterogeneity in EVT for traffic safety.} A separate and active thread, largely from the traffic-conflict literature rather than the AV-specific literature, addresses \emph{unobserved heterogeneity} in EVT crash-risk models. \citet{fu2022random} and related work by the same group develop random-parameter Bayesian hierarchical EVT models that allow covariate effects (traffic volume, conflict indicators, site-level factors) to vary randomly across observations, explicitly motivated by the finding that fixed-parameter EVT models produce biased and inconsistent estimates when such heterogeneity is ignored \citep{mannering2016unobserved}. \citet{zheng2020hierarchical} extend this to multi-site pooling via hierarchical Bayesian structures. \citet{kumar2024vehicular} examine \emph{vehicular} heterogeneity specifically, but in the sense of mixed traffic composition (different vehicle types sharing the road), not sensing-instrument heterogeneity within a single fleet operator's own vehicles. In every case we are aware of, ``heterogeneity'' refers to the environment being measured, not to the instrument doing the measuring.
+
+\paragraph{Errors-in-variables and heterogeneous extremes in general statistics.} Independently of the transportation literature, general EVT statistics has begun addressing measurement error and heterogeneity as a first-order statistical problem. \citet{he2024extreme} and related work on ``heterogeneous extremes'' study extreme value index estimation when the underlying data-generating distributions are not identical across observations. \citet{lau2023extreme} address errors-in-variables (EIV) directly in GEV regression, motivated by climate change detection-and-attribution analysis, where covariates (climate ``fingerprints'') are themselves estimated with uncertainty from climate model ensembles rather than observed directly. They note explicitly that this problem ``has not been studied even for the case of independent EIVs'' prior to their work, and develop a Monte Carlo Corrected Score (MCCS) method, building on the classical corrected-score approach of \citet{nakamura1990corrected} and \citet{novick2002corrected}, to obtain unbiased GEV parameter estimates under known or estimated measurement-error variance.
+
+This paper sits at the intersection that, to our knowledge, has not previously been occupied: it applies the general statistical insight that measurement heterogeneity biases extreme value estimation---an insight established in climate science and general EVT theory---to the specific and practically important setting of AV fleet sensor-generation heterogeneity, which the AV safety literature has not yet modeled as a measurement problem at all.
+
+\section{Problem Formulation}
+\label{sec:formulation}
+
+Let $Y$ denote a near-miss severity metric (for concreteness, a monotonic transform of TTC or PET such that larger $Y$ indicates a more severe, closer-to-collision event), and fix a baseline analysis threshold $u_0$. Under the standard peak-over-threshold EVT assumption, the excess $X = Y - u_0$, conditional on $Y > u_0$, is asymptotically Generalized Pareto distributed:
+\begin{equation}
+X \mid Y > u_0 \sim \mathrm{GPD}(\sigma, \xi), \qquad F(x) = 1 - \left(1 + \xi x / \sigma\right)^{-1/\xi}, \quad x \ge 0,
+\end{equation}
+with scale $\sigma > 0$ and shape $\xi$ governing tail heaviness. Safety-relevant quantities---such as the estimated probability of an event exceeding some catastrophic severity level, or an implied return period---are computed as functionals of $(\sigma, \xi)$.
+
+Now suppose the fleet consists of $G$ sensor generations, and generation $g$ can only reliably detect and log near-miss events whose severity exceeds $u_0 + \delta_g$, for some generation-specific detection floor $\delta_g \ge 0$ (with $\delta_g = 0$ for the newest, highest-resolution generation, by convention). This is a reasonable model of the practical difference between, e.g., a 128-channel and a 32-channel LiDAR system's ability to resolve close-range, low-severity near-misses, or between perception stacks with different confidence thresholds for flagging a conflict as loggable.
+
+By the well-known threshold-stability property of the GPD, if $X = Y - u_0 \sim \mathrm{GPD}(\sigma, \xi)$, then conditional on $Y > u_0 + \delta_g$, the excess over this higher threshold satisfies
+\begin{equation}
+Y - (u_0 + \delta_g) \mid Y > u_0 + \delta_g \sim \mathrm{GPD}(\sigma + \xi \delta_g, \, \xi).
+\label{eq:threshold-stability}
+\end{equation}
+That is, the shape parameter is preserved, but the \emph{effective scale} that generation $g$'s exceedances are drawn from is shifted to $\sigma_g := \sigma + \xi \delta_g$.
+
+\begin{proposition}
+\label{prop:bias}
+Let the pooled sample consist of exceedances-over-$u_0$ drawn from $G$ generations with weights $w_g$ (fleet share) and detection floors $\delta_g$, each generation's exceedances following~\eqref{eq:threshold-stability}. If a single GPD is fit to the pooled sample by maximum likelihood while treating all observations as if drawn from $\mathrm{GPD}(\sigma, \xi)$ directly over $u_0$ (i.e., ignoring generation membership and the $\delta_g$'s), the resulting estimator is, in general, inconsistent for $(\sigma, \xi)$: the pooled sample is not itself Generalized Pareto distributed whenever the $\delta_g$ are not all equal and $\xi \ne 0$, since a mixture of GPDs with a common shape but heterogeneous, threshold-shifted scales is not itself in the GPD family.
+\end{proposition}
+
+This is straightforward to see: the pooled density is a weighted mixture $\sum_g w_g \cdot f_{\mathrm{GPD}}(x; \sigma + \xi\delta_g, \xi) \cdot \mathbb{1}[x > \delta_g]$ (accounting for the fact that generation $g$'s data effectively begins at $x = \delta_g$ when referenced to $u_0$), which is not a Generalized Pareto density in $x$ except in the degenerate case where all $\delta_g$ coincide. Maximizing a misspecified single-GPD likelihood against data actually generated by this mixture yields, in general, a biased and inconsistent estimator of $(\sigma, \xi)$, with the direction and magnitude of bias depending on the joint distribution of $(w_g, \delta_g)$ and on $\xi$ itself. We quantify this bias for a realistic configuration in Section~\ref{sec:simulation}.
+
+\section{Proposed Method: Generation-Aware Estimation}
+\label{sec:method}
+
+The correction follows directly from Proposition~\ref{prop:bias} and does not require the full complex-step Monte Carlo machinery of \citet{lau2023extreme}, because in our setting the ``error'' structure (each generation's detection floor $\delta_g$) is a known, discrete, calibratable quantity---determined by sensor specification and can be independently validated (e.g., via controlled detection-rate testing on a proving ground)---rather than a continuously-distributed latent measurement error as in the climate covariate setting. This makes the correction more tractable in one sense (no need for the corrected-score/Monte-Carlo-integration apparatus) while raising a different practical requirement, discussed in Section~\ref{sec:discussion}: the fleet operator must actually know, or be willing to estimate, $\delta_g$ for each generation.
+
+Given data $\{(x_i, g_i)\}_{i=1}^n$, where $x_i$ is the $i$-th observed exceedance over $u_0$ and $g_i \in \{1, \ldots, G\}$ its generation label, we propose the joint (stratified) log-likelihood
+\begin{equation}
+\ell(\sigma, \xi) = \sum_{i=1}^n \log f_{\mathrm{GPD}}\!\left(x_i - \delta_{g_i}; \; \sigma + \xi \delta_{g_i}, \; \xi\right),
+\end{equation}
+maximized jointly over the single shared $(\sigma, \xi)$ using the threshold-stability relation~\eqref{eq:threshold-stability} to reference every generation's exceedances back to a common, generation-independent $(\sigma, \xi)$ defined at $u_0$. This is a straightforward reparametrized maximum likelihood problem, solvable with standard numerical optimization (we use Nelder--Mead in our implementation; a Newton-type method with analytic or automatic-differentiation gradients would be preferable for a production system).
+
+\begin{remark}
+When $\delta_g$ is not known exactly but estimated (e.g., from controlled detection tests with its own sampling uncertainty), the corrected-score/errors-in-variables machinery of \citet{lau2023extreme} becomes directly relevant: $\delta_g$ plays the role of their error-prone covariate, and a full EIV treatment would propagate the additional uncertainty in $\hat\delta_g$ into the confidence intervals of $(\hat\sigma, \hat\xi)$. We view this as the natural extension of the present work and do not develop it fully here.
+\end{remark}
+
+\section{Illustrative Simulation}
+\label{sec:simulation}
+
+We simulate a synthetic three-generation fleet to quantify the bias identified in Proposition~\ref{prop:bias} and evaluate the correction. \textbf{We emphasize that all data in this section are synthetic; no real fleet telemetry was used, and the specific parameter values are chosen for illustration, not calibrated to any real AV program.}
+
+\subsection{Setup}
+
+We set the ground-truth tail parameters to $\xi = 0.15$ (a moderately heavy tail) and $\sigma = 1.0$, referenced to a baseline threshold $u_0 = 0$. We simulate a fleet composed of three sensor generations with detection floors and fleet shares intended to be broadly representative of a multi-year AV deployment ramp:
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+Generation & Detection floor $\delta_g$ & Fleet share $w_g$ \\
+\midrule
+Newest & $0.0$ & $50\%$ \\
+Mid & $0.3$ & $30\%$ \\
+Oldest & $0.8$ & $20\%$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+For each of $500$ replications, we draw $3{,}000$ total near-miss exceedances-over-$u_0$ across the fleet (allocated to generations via the shares above), using the threshold-stability relation~\eqref{eq:threshold-stability} to generate each generation's data at its correct effective scale. We then compare (a) a naive pooled GPD MLE that ignores generation membership, against (b) the generation-aware joint MLE of Section~\ref{sec:method}.
+
+\subsection{Results}
+
+Table~\ref{tab:sim-results} summarizes the results. The naive estimator substantially underestimates the shape parameter $\xi$ (mean estimate $0.010$ versus true $0.150$, a bias of $-0.140$) and overestimates the scale $\sigma$ (mean $1.453$ versus true $1.000$). The generation-aware estimator is essentially unbiased for both parameters, with root-mean-squared error roughly $6$--$14\times$ smaller than the naive estimator's.
+
+\begin{table}[h]
+\centering
+\caption{Simulation results, 500 replications. Bias and RMSE relative to ground truth.}
+\label{tab:sim-results}
+\begin{tabular}{lcccc}
+\toprule
+Quantity & True value & Estimator & Mean estimate & Bias (RMSE) \\
+\midrule
+$\xi$ (shape) & $0.150$ & Naive pooled & $0.010$ & $-0.140$ ($0.141$) \\
+              &         & Generation-aware & $0.149$ & $-0.001$ ($0.021$) \\
+$\sigma$ (scale) & $1.000$ & Naive pooled & $1.453$ & $+0.453$ ($0.454$) \\
+                 &         & Generation-aware & $1.000$ & $+0.000$ ($0.031$) \\
+$P(\text{excess} > 5)$ & $0.02397$ & Naive pooled & $0.0340$ & $+0.0100$ ($0.0105$) \\
+                        &            & Generation-aware & $0.0239$ & $-0.0001$ ($0.0020$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The practical consequence shows up most clearly in the implied tail probability: for a severity level five scale-units into the tail (roughly a 1-in-42 event under the true model), the naive estimator's implied probability is on average $1.42\times$ the true value, while the generation-aware estimator is within $1\%$ on average. Figure~\ref{fig:xi-comparison} shows the full sampling distribution of $\hat\xi$ under both estimators; the naive estimator's distribution is not only shifted but visibly non-Gaussian/skewed relative to the corrected estimator's, consistent with Proposition~\ref{prop:bias}'s observation that the pooled sample is not itself GPD-distributed.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\textwidth]{xi_estimator_comparison.pdf}
+\caption{Sampling distribution of the estimated shape parameter $\hat\xi$ across 500 simulated replications, naive pooled estimator vs.\ generation-aware estimator. True value $\xi = 0.15$ shown as dashed line.}
+\label{fig:xi-comparison}
+\end{figure}
+
+\begin{remark}
+We caution against over-reading the direction of bias here (naive pooling \emph{overestimating} risk in this configuration). The direction depends on the specific joint distribution of $(\delta_g, w_g)$ and on the true $\xi$; it is not generically true that ignoring sensor heterogeneity is a "conservative" error in the safety-favorable direction. A different fleet composition (for instance, if the oldest generation's detection floor were high enough to make it effectively blind to a disproportionate share of the true tail's most extreme mass) could plausibly bias the naive estimate toward \emph{underestimating} risk instead. This is precisely why the bias needs to be corrected rather than assumed to fail safe.
+\end{remark}
+
+\section{Discussion and Limitations}
+\label{sec:discussion}
+
+\paragraph{What this paper does and does not establish.} We have shown, analytically and in simulation, that a specific and previously unexamined source of measurement heterogeneity---sensor-generation detection floors within a single AV fleet---can bias standard EVT safety-validation estimators, and that a simple generation-aware correction removes most of this bias in a synthetic setting. We have not shown that this bias is large, small, or even present in any real AV fleet's data; that requires access to real near-miss logs annotated with sensor-generation metadata, which we did not have when writing this paper. The magnitude of the bias in practice will depend entirely on how different real sensor generations' detection floors actually are, which is an empirical question outside the scope of a methods paper.
+
+\paragraph{Practical requirements for applying the method.} The correction requires knowing, or being able to estimate, each generation's effective detection floor $\delta_g$. In practice this could come from (a) sensor specification sheets combined with a physical model of detection probability versus event severity, (b) controlled proving-ground testing where a known severity event is repeatedly staged and detection rate measured across generations, or (c) a data-driven approach comparing detection rates for co-located events observed by multiple generations simultaneously (e.g., during a fleet transition period when both old and new vehicles operate on overlapping routes). Option (c) is particularly attractive because it would let $\delta_g$ be estimated rather than assumed, at the cost of requiring the errors-in-variables extension noted in the Remark of Section~\ref{sec:method}.
+
+\paragraph{Simplifying assumptions.} We assumed a single scalar detection floor per generation, with a step-function (hard threshold) detection model. Real detection is almost certainly probabilistic near the floor rather than a hard cutoff, which would be better modeled as a smooth detection-probability curve; extending the method to that setting is a natural next step and would likely require exactly the errors-in-variables machinery we set aside here. We also assumed the shape parameter $\xi$ is shared exactly across generations, which is the natural null hypothesis (the underlying physical process generating near-misses does not depend on which vehicle happens to observe it) but is itself testable, and a full treatment might allow a formal test of this shared-shape assumption before pooling.
+
+\paragraph{Relationship to existing safety validation practice.} This method is intended as a refinement within existing EVT-based validation pipelines \citep{asljung2022statistical}, not a replacement for them, and does not address the broader curse-of-rarity problem identified by \citet{liu2024curse}; it addresses a narrower, specific source of estimator bias that arises once an operator is already committed to an EVT-based approach and is running a fleet with more than one hardware generation in the field.
+
+\section*{Acknowledgments}
+Portions of the literature review and drafting were assisted by Claude (Anthropic); the research direction, modeling choices, and conclusions are the author's own.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}
