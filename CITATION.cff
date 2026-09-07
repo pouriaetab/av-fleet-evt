@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: >-
+  Fleet-Heterogeneous Extreme Value Estimation for Autonomous Vehicle
+  Safety Validation
+authors:
+  - family-names: "Emami Tabrizi"
+    given-names: "Pouria"
+type: software
+version: v1.1.0
+date-released: "2026-09-05"
+license: CC-BY-4.0
+repository-code: "https://github.com/pouriaetab/av-fleet-evt"
+doi: 10.5281/zenodo.21987202
+keywords:
+  - autonomous vehicles
+  - safety validation
+  - extreme value theory
+  - generalized Pareto distribution
+  - sensor heterogeneity
+  - measurement error
+abstract: >-
+  Autonomous vehicle fleets operate multiple sensor-suite generations
+  concurrently, each with a different effective detection floor for near-miss
+  events. Existing extreme value models for AV safety validation implicitly
+  assume a single homogeneous measurement process. Pooling exceedances across
+  generations with different detection floors yields a mixture that is not
+  itself generalized Pareto, so naive single-GPD maximum likelihood is
+  inconsistent. A generation-aware stratified estimator that references each
+  generation's exceedances back to common parameters removes the bias in
+  simulation.

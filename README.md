@@ -1,6 +1,6 @@
 # Fleet-Heterogeneous Extreme Value Estimation for AV Safety Validation
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.21987203.svg)](https://doi.org/10.5281/zenodo.21987203)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.21987202.svg)](https://doi.org/10.5281/zenodo.21987202)
 
 **This is a theoretical/methodological proposal, demonstrated only on synthetic simulated data — not tested on any real AV fleet data.** See "What this is not" below before drawing conclusions from it.
 
@@ -14,6 +14,8 @@ A short methods paper proposing a correction for a specific, previously unmodele
 - `references.bib` — bibliography
 - `sim_heterogeneous_evt.py` — the simulation from Section 5, fully self-contained and reproducible
 - `xi_estimator_comparison.pdf` / `.png` — Figure 1
+- `CITATION.cff` — citation metadata
+- `LICENSE` — CC BY 4.0
 
 ## Reproducing the simulation
 
@@ -40,6 +42,7 @@ Real AV fleets run multiple sensor-suite generations concurrently (different LiD
 1. Shows analytically (via the GPD threshold-stability property) that this pooling biases the estimated tail shape parameter whenever detection floors differ across generations.
 2. Proposes a generation-aware maximum-likelihood estimator that corrects for this, given known (or independently calibrated) per-generation detection floors.
 3. Quantifies the bias and the correction's effectiveness in a synthetic three-generation simulation: naive pooling underestimates the tail shape parameter by ~0.14 and overestimates a representative severe-event probability by ~42%; the corrected estimator is essentially unbiased.
+4. Grounds the detection-floor premise in published range-stratified detection benchmarks (MR-LiDAR, Zenseact Open Dataset), which show real sensor configurations differing sharply in effective detection range. This supports the paper's *premise*; the results themselves remain entirely synthetic.
 
 ## What this is *not*
 
@@ -51,3 +54,26 @@ Real AV fleets run multiple sensor-suite generations concurrently (different LiD
 ## Planned next step
 
 Testing the method against real AV near-miss data annotated with sensor-generation metadata, once such a dataset is available. If you have access to fleet data of this kind and are interested in collaborating, please open an issue.
+
+## Citation
+
+Archived on Zenodo.
+
+- **Concept DOI — [10.5281/zenodo.21987202](https://doi.org/10.5281/zenodo.21987202)**
+  always resolves to the latest release. Cite this one unless you need a fixed
+  snapshot.
+- **Version DOIs** pin a specific release: v1.0.0 is
+  [10.5281/zenodo.21987203](https://doi.org/10.5281/zenodo.21987203), v1.1.0 is
+  [10.5281/zenodo.22367466](https://doi.org/10.5281/zenodo.22367466).
+
+See `CITATION.cff` for machine-readable metadata.
+
+## License
+
+CC BY 4.0 — see `LICENSE`.
+
+## Related work by the same author
+
+- [av-clustered-rates](https://github.com/pouriaetab/av-clustered-rates) —
+  clustered safety events and the effective sample size in AV fleet rate
+  estimation.
