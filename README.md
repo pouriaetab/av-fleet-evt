@@ -13,6 +13,7 @@ A short methods paper proposing a correction for a specific, previously unmodele
 - `paper.tex` / `paper.pdf` — the paper (LaTeX source and compiled PDF)
 - `references.bib` — bibliography
 - `sim_heterogeneous_evt.py` — the simulation from Section 5, fully self-contained and reproducible
+- `make_figure.py` — regenerates Figure 1 from the same seeded simulation
 - `xi_estimator_comparison.pdf` / `.png` — Figure 1
 - `CITATION.cff` — citation metadata
 - `LICENSE` — CC BY 4.0
@@ -21,10 +22,12 @@ A short methods paper proposing a correction for a specific, previously unmodele
 
 ```bash
 pip install numpy scipy matplotlib
-python3 sim_heterogeneous_evt.py
+python3 sim_heterogeneous_evt.py   # Table 1; also writes sim_results.txt
+python3 make_figure.py             # Figure 1
 ```
 
-This prints the bias/RMSE table (Table 1 in the paper) and writes `sim_results.txt`.
+Both use the same fixed seed (2026), so they reproduce the published numbers
+exactly: naive mean xi = 0.0102, generation-aware mean xi = 0.1490.
 
 ## Building the paper
 
